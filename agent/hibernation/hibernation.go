@@ -61,10 +61,19 @@ type Hibernate struct {
 // NewHibernateMode creates an object of type Hibernate
 func NewHibernateMode(healthModule health.IHealthCheck, context context.T) *Hibernate {
 	context.Log().Debug("Initializing agent hibernate mode. Switching log to minimal logging...")
-	maxMinutes := context.AppConfig().Ssm.HibernationMaxBackoffIntervalMinutes
+	ssm := context.AppConfig().Ssm
+	maxMinutes := ssm.HibernationMaxBackoffIntervalMinutes
 	if maxMinutes <= 0 {
 		// The config parser enforces a minimum; guard against an unparsed config so we never spin.
 		maxMinutes = appconfig.DefaultHibernationMaxBackoffIntervalMinutes
+	}
+	healthMinutes := ssm.HealthFrequencyMinutes
+	if healthMinutes <= 0 {
+		healthMinutes = appconfig.DefaultSsmHealthFrequencyMinutes
+	}
+	// Never ping less often than an active agent's idle health check.
+	if healthMinutes < maxMinutes {
+		maxMinutes = healthMinutes
 	}
 	maxInterval := time.Duration(maxMinutes*secondsInMinute) * time.Second
 	initialInterval := initialRetryInterval

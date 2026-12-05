@@ -59,18 +59,36 @@ func newTestHibernate(t *testing.T, failures int, maxInterval time.Duration) (*H
 	return h, hm, timers
 }
 
-func TestNewHibernateMode_UsesConfig(t *testing.T) {
+func configWithIntervals(healthMinutes, hibernationMinutes int) appconfig.SsmagentConfig {
+	cfg := context.NewMockDefault().AppConfig()
+	cfg.Ssm.HealthFrequencyMinutes = healthMinutes
+	cfg.Ssm.HibernationMaxBackoffIntervalMinutes = hibernationMinutes
+	return cfg
+}
+
+func TestNewHibernateMode_DefaultEffectiveCapIsHealthFrequency(t *testing.T) {
+	// Unset values (0) fall back to the defaults: min(60, 5) = 5.
 	ctx := context.NewMockDefault()
 	h := NewHibernateMode(&healthmocks.IHealthCheck{}, ctx)
 	assert.Equal(t, initialRetryInterval, h.initialInterval)
-	// The mock config leaves the value unset (0), which must fall back to the default rather than 0.
-	assert.Equal(t, time.Duration(appconfig.DefaultHibernationMaxBackoffIntervalMinutes)*time.Minute, h.maxInterval)
+	assert.Equal(t, time.Duration(appconfig.DefaultSsmHealthFrequencyMinutes)*time.Minute, h.maxInterval)
 
-	cfg := ctx.AppConfig()
-	cfg.Ssm.HibernationMaxBackoffIntervalMinutes = 5
-	ctx2 := context.NewMockDefaultWithConfig(cfg)
-	h2 := NewHibernateMode(&healthmocks.IHealthCheck{}, ctx2)
+	// Explicit production defaults match the same 5-minute cap.
+	h2 := NewHibernateMode(&healthmocks.IHealthCheck{}, context.NewMockDefaultWithConfig(
+		configWithIntervals(appconfig.DefaultSsmHealthFrequencyMinutes, appconfig.DefaultHibernationMaxBackoffIntervalMinutes)))
 	assert.Equal(t, 5*time.Minute, h2.maxInterval)
+}
+
+func TestNewHibernateMode_CapsAtHealthFrequencyWhenLower(t *testing.T) {
+	h := NewHibernateMode(&healthmocks.IHealthCheck{}, context.NewMockDefaultWithConfig(
+		configWithIntervals(30, 60)))
+	assert.Equal(t, 30*time.Minute, h.maxInterval)
+}
+
+func TestNewHibernateMode_CapsAtHibernationMaxWhenLower(t *testing.T) {
+	h := NewHibernateMode(&healthmocks.IHealthCheck{}, context.NewMockDefaultWithConfig(
+		configWithIntervals(30, 10)))
+	assert.Equal(t, 10*time.Minute, h.maxInterval)
 }
 
 func TestHibernation_FirstSuccessEndsHibernationImmediately(t *testing.T) {
@@ -97,8 +115,8 @@ func TestHibernation_IntervalsDoubleAndCapAtMax(t *testing.T) {
 	}, timers.waits)
 }
 
-func TestHibernation_DefaultScheduleReachesOneHourCap(t *testing.T) {
-	h := &Hibernate{maxInterval: time.Duration(appconfig.DefaultHibernationMaxBackoffIntervalMinutes) * time.Minute}
+func TestHibernation_DefaultScheduleReachesCap(t *testing.T) {
+	h := &Hibernate{maxInterval: time.Duration(appconfig.DefaultSsmHealthFrequencyMinutes) * time.Minute}
 	interval := initialRetryInterval
 	var got []time.Duration
 	for i := 0; i < 10; i++ {
@@ -178,7 +196,7 @@ func TestHibernation_RegressionNoBlindSpotAfterTransientFailure(t *testing.T) {
 // With production defaults, a service that becomes reachable ~16s after hibernation starts
 // (the observed boot race) is detected on the second ping, about 45s in, instead of after 20 minutes.
 func TestHibernation_DefaultsRecoverQuicklyFromBootRace(t *testing.T) {
-	h, _, timers := newTestHibernate(t, 1, time.Duration(appconfig.DefaultHibernationMaxBackoffIntervalMinutes)*time.Minute)
+	h, _, timers := newTestHibernate(t, 1, time.Duration(appconfig.DefaultSsmHealthFrequencyMinutes)*time.Minute)
 
 	h.ExecuteHibernation(context.NewMockDefault())
 

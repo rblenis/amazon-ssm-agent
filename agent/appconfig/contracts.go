@@ -39,7 +39,11 @@ type SsmCfg struct {
 	AssociationFrequencyMinutes    int
 	AssociationRetryLimit          int
 	CustomInventoryDefaultLocation string
-	// Max back off interval minutes for agent hibernation
+	// Max back off interval minutes for agent hibernation. The effective cap is
+	// the lower of this value (default 60, range 5-1440) and HealthFrequencyMinutes,
+	// so a hibernating agent never pings less often than an active agent's idle
+	// health check. Set this below the health frequency to recover faster after
+	// an outage without raising steady-state health traffic.
 	HibernationMaxBackoffIntervalMinutes int
 	// Hours to retain association logs in the orchestration folder
 	AssociationLogsRetentionDurationHours int

@@ -188,6 +188,12 @@ To set up your own custom configuration for the agent:
     * Endpoint (string)
     * HealthFrequencyMinutes (int)
         * Default: 5
+        * Min: 5
+        * Max: 60
+    * HibernationMaxBackoffIntervalMinutes (int) - maximum interval between hibernation health pings. The effective cap is the lower of this value and HealthFrequencyMinutes, so a hibernating agent never pings less often than an active agent's idle health check. This can be set below the health frequency for faster recovery after an outage without raising steady-state health traffic.
+        * Default: 60
+        * Min: 5
+        * Max: 1440
     * CustomInventoryDefaultLocation (string)
     * AssociationLogsRetentionDurationHours (int)
         * Default: 24
